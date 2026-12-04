@@ -70,11 +70,11 @@ takes priority in the app menu over the Flatpak.
 | Click a link, then <kbd>Delete</kbd> | Disconnect it |
 | Right-click a link | Disconnect it |
 | Right-click a node | Disconnect all its links |
-| Drag a node | Move it (stays put until you auto-arrange) |
+| Drag a node | Move it. Its position is saved and survives restarts |
 | Drag empty space | Pan |
 | Scroll / pinch | Zoom around the cursor |
 | Double-click empty space, <kbd>F</kbd>, or <kbd>Ctrl</kbd>+<kbd>0</kbd> | Fit everything in the window |
-| <kbd>A</kbd> or the grid button | Auto-arrange |
+| <kbd>A</kbd> or the grid button | Auto-arrange (forgets all saved positions) |
 | Hover a node | Highlight its links, dim the rest |
 | Hover a port, node header, or link | Tooltip with the raw PipeWire name, format, and IDs |
 
@@ -117,8 +117,22 @@ screenshot above):
 ./plumb.py --snapshot graph.png [--size 1600x1000] [--light] [--monitors] [--all]
 ```
 
+### Saved layout
+
+Nodes you drag stay where you put them, across restarts. Positions are
+saved to `~/.config/plumb/layout.json` (Flatpak:
+`~/.var/app/io.github.brent_holden.Plumb/config/plumb/layout.json`),
+keyed by media class + PipeWire `node.name` rather than the node ID,
+which changes whenever an app or device reappears. So Spotify returns to
+its spot when you reopen it, and the Logi Dock does when you re-dock.
+Nodes you never dragged are auto-arranged around them.
+
+Auto-arrange clears the saved layout. To reset by hand, delete the file.
+
 ## Limits
 
-- Node positions you drag are remembered for the session only.
+- Two nodes with the same name (e.g. two Chrome recording streams) are
+  told apart as `#2`, `#3` in PipeWire ID order, so their saved spots can
+  swap if they reappear in a different order.
 - Channel matching uses PipeWire's `audio.channel` (FL, FR, MONO, …).
   Nodes without channel info are connected in port order.
