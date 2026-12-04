@@ -1,6 +1,6 @@
 # Plumb
 
-A live PipeWire patchbay that looks like it belongs on GNOME. A nicer
+By Brent Holden. A live PipeWire patchbay that looks like it belongs on GNOME. A nicer
 replacement for qpwgraph: see what's playing where, and re-route audio
 by dragging.
 
@@ -136,3 +136,15 @@ Auto-arrange clears the saved layout. To reset by hand, delete the file.
   swap if they reappear in a different order.
 - Channel matching uses PipeWire's `audio.channel` (FL, FR, MONO, …).
   Nodes without channel info are connected in port order.
+
+## License
+
+Copyright © 2026 Brent Holden.
+
+Plumb is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your
+option) any later version. See [LICENSE](LICENSE).
+
+Releases 0.1.0 and 0.2.0 were published under the MIT license; 0.2.1
+and later are GPL-3.0-or-later.
