@@ -24,19 +24,42 @@ Fedora / any distro with PipeWire:
 sudo dnf install python3-gobject gtk4 libadwaita pipewire-utils
 ```
 
-No PipeWire Python bindings are needed. Plumb reads the graph from
+(Not needed for the Flatpak, which brings its own.) No PipeWire Python
+bindings are needed. Plumb reads the graph from
 `pw-dump --monitor` and changes links with `pw-link`.
 
 ## Install
 
+### Flatpak
+
 ```bash
 git clone git@github.com:brent-holden/plumb.git
 cd plumb
+flatpak install --user flathub org.flatpak.Builder org.gnome.Sdk//51   # once
+flatpak/build.sh            # build + install for your user
+flatpak/build.sh --bundle   # also write plumb.flatpak, a single shareable file
+flatpak run io.github.brent_holden.Plumb
+```
+
+A bundle installs on another machine with
+`flatpak install --user plumb.flatpak` (the GNOME 51 runtime comes from
+Flathub automatically).
+
+The sandbox only gets the display and the PipeWire socket
+(`xdg-run/pipewire-0`). `pw-dump` and `pw-link` ship in the GNOME
+runtime, and PipeWire gives a sandboxed client the same full view and
+linking rights, verified 2026-12-04 against PipeWire 1.6.
+
+### From the checkout (no Flatpak)
+
+```bash
 ./install.sh            # adds `plumb` to ~/.local/bin + an app-menu launcher
 ./install.sh --uninstall
 ```
 
-Or just run `./plumb.py` from the checkout.
+Or just run `./plumb.py`. Use one install method or the other: both
+launchers share the app ID, and the `install.sh` one in `~/.local`
+takes priority in the app menu over the Flatpak.
 
 ## Using it
 

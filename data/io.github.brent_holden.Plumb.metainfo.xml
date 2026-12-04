@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.brent_holden.Plumb</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Plumb</name>
+  <summary>Live PipeWire patchbay</summary>
+  <developer id="io.github.brent_holden">
+    <name>Brent Holden</name>
+  </developer>
+  <description>
+    <p>See which apps are playing to which audio devices, and re-route them by dragging.</p>
+    <ul>
+      <li>Live graph that updates as apps start, stop and move between devices</li>
+      <li>Short, readable device names and a badge on the default devices</li>
+      <li>Drag a port onto a device to connect matching channels</li>
+      <li>Follows the system light and dark style</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.brent_holden.Plumb.desktop</launchable>
+  <url type="homepage">https://github.com/brent-holden/plumb</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/brent-holden/plumb/main/docs/screenshot.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-04"/>
+  </releases>
+</component>

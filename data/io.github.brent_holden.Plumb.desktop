@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Plumb
+Comment=Live PipeWire patchbay
+Exec=@EXEC@
+Icon=io.github.brent_holden.Plumb
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=pipewire;audio;patchbay;graph;routing;
+StartupWMClass=io.github.brent_holden.Plumb
