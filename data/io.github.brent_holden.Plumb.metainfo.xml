@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.brent_holden.Plumb</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <name>Plumb</name>
   <summary>Live PipeWire patchbay</summary>
   <developer id="io.github.brent_holden">
@@ -19,6 +19,7 @@
   </description>
   <launchable type="desktop-id">io.github.brent_holden.Plumb.desktop</launchable>
   <url type="homepage">https://github.com/brent-holden/plumb</url>
+  <url type="bugtracker">https://github.com/brent-holden/plumb/issues</url>
   <screenshots>
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/brent-holden/plumb/main/docs/screenshot.png</image>
@@ -26,6 +27,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.1" date="2026-12-04">
+      <description><p>Relicensed under GPL-3.0-or-later. The About dialog now credits the author and links to the project.</p></description>
+    </release>
     <release version="0.2.0" date="2026-12-04">
       <description><p>Node positions you drag are remembered across restarts.</p></description>
     </release>

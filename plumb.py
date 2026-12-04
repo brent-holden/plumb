@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Brent Holden
 """Plumb: a good-looking live PipeWire patchbay for GNOME.
 
 Reads the live graph from `pw-dump --monitor`, draws it on a zoomable
@@ -24,7 +26,9 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 APP_ID = "io.github.brent_holden.Plumb"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
+AUTHOR = "Brent Holden"
+HOMEPAGE = "https://github.com/brent-holden/plumb"
 
 # ---------------------------------------------------------------- geometry
 NODE_W = 250
@@ -1114,8 +1118,11 @@ class PlumbWindow(Adw.ApplicationWindow):
 
     def _on_about(self, *_):
         Adw.AboutDialog(application_name="Plumb", application_icon=APP_ID, version=VERSION,
+                        developer_name=AUTHOR, developers=[AUTHOR],
+                        copyright=f"© 2026 {AUTHOR}",
                         comments="A live PipeWire patchbay.",
-                        license_type=Gtk.License.MIT_X11).present(self)
+                        website=HOMEPAGE, issue_url=f"{HOMEPAGE}/issues",
+                        license_type=Gtk.License.GPL_3_0).present(self)
 
 
 class PlumbApp(Adw.Application):
