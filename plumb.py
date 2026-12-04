@@ -24,7 +24,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 APP_ID = "io.github.brent_holden.Plumb"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 # ---------------------------------------------------------------- geometry
 NODE_W = 250
@@ -378,10 +378,59 @@ def seg_dist2(px, py, ax, ay, bx, by):
     return (px - qx) ** 2 + (py - qy) ** 2
 
 
+class LayoutStore:
+    """Node positions the user dragged, saved across restarts.
+
+    Keyed by a stable node key (see node_keys), not the PipeWire ID, which
+    changes every time an app or device reappears. Entries for nodes that
+    are currently gone are kept, so a closed app returns to its spot.
+    """
+
+    def __init__(self, path=None):
+        self.path = path
+        self.positions = {}
+        if path:
+            try:
+                with open(path) as f:
+                    data = json.load(f)
+                self.positions = {k: (float(v[0]), float(v[1]))
+                                  for k, v in data.get("positions", {}).items()}
+            except (OSError, ValueError, TypeError, AttributeError, IndexError):
+                self.positions = {}
+
+    @staticmethod
+    def default_path():
+        return os.path.join(GLib.get_user_config_dir(), "plumb", "layout.json")
+
+    def save(self):
+        if not self.path:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            data = {"version": 1, "positions": {k: [round(x, 1), round(y, 1)]
+                                                for k, (x, y) in sorted(self.positions.items())}}
+            GLib.file_set_contents(self.path, (json.dumps(data, indent=1) + "\n").encode())
+        except (OSError, GLib.Error) as e:
+            print(f"plumb: couldn't save layout: {e}", file=sys.stderr)
+
+
+def node_keys(nodes):
+    """Stable key per node: media class + node.name, with #2, #3… for
+    duplicates (e.g. two Chrome recording streams), numbered by ID."""
+    keys, seen = {}, {}
+    for nid in sorted(nodes):
+        base = f"{nodes[nid].media_class}|{nodes[nid].name}"
+        seen[base] = seen.get(base, 0) + 1
+        keys[nid] = base if seen[base] == 1 else f"{base}#{seen[base]}"
+    return keys
+
+
 class GraphCanvas(Gtk.DrawingArea):
-    def __init__(self, window=None):
+    def __init__(self, window=None, layout=None):
         super().__init__()
         self.window = window
+        self.layout = layout or LayoutStore()
+        self.keys = {}
         self.set_hexpand(True)
         self.set_vexpand(True)
         self.set_focusable(True)
@@ -442,6 +491,11 @@ class GraphCanvas(Gtk.DrawingArea):
         self.order = [i for i in self.order if i in nodes] + [i for i in nodes if i not in self.order]
         self.pinned &= set(nodes)
         self.pos = {k: v for k, v in self.pos.items() if k in nodes}
+        self.keys = node_keys(nodes)
+        for nid, key in self.keys.items():
+            if nid not in self.pinned and key in self.layout.positions:
+                self.pos[nid] = self.layout.positions[key]
+                self.pinned.add(nid)
         if self.selected_link not in links:
             self.selected_link = None
         if self.hover_link not in links:
@@ -456,6 +510,8 @@ class GraphCanvas(Gtk.DrawingArea):
     def auto_layout(self, force=False):
         if force:
             self.pinned.clear()
+            self.layout.positions.clear()
+            self.layout.save()
         cols = {0: [], 1: [], 2: []}
         for n in sorted(self.nodes.values(), key=lambda n: (KIND_RANK.get(n.kind, 0), n.title.lower(), n.id)):
             cols[KIND_COLUMN.get(n.kind, 1)].append(n)
@@ -602,6 +658,9 @@ class GraphCanvas(Gtk.DrawingArea):
     def _drag_end(self, gesture, ox, oy):
         d, self.drag = self.drag, None
         self.set_cursor_from_name("default")
+        if d and d["mode"] == "move" and d["moved"] and d["node"] in self.keys:
+            self.layout.positions[self.keys[d["node"]]] = self.pos[d["node"]]
+            self.layout.save()
         if d and d["mode"] == "link":
             if d["target"] is not None:
                 self._connect_pairs([self._ordered(d["port"], d["target"])])
@@ -949,7 +1008,7 @@ class PlumbWindow(Adw.ApplicationWindow):
         self.show_all = False
         self._hinted = set()
 
-        self.canvas = GraphCanvas(self)
+        self.canvas = GraphCanvas(self, LayoutStore(LayoutStore.default_path()))
         self.toasts = Adw.ToastOverlay(child=self.canvas)
 
         header = Adw.HeaderBar()
@@ -1016,8 +1075,8 @@ class PlumbWindow(Adw.ApplicationWindow):
     def _on_toggle(self, action, value, attr):
         action.set_state(value)
         setattr(self, attr, value.get_boolean())
-        self.refresh()
-        self.arrange()
+        self.refresh()  # keeps dragged positions; only unpinned nodes re-stack
+        self.canvas.fit()
 
     def _on_key(self, _ctl, keyval, _code, state):
         if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
