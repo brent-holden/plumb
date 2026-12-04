@@ -1,0 +1,34 @@
+id: io.github.brent_holden.Plumb
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: plumb
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The PipeWire socket. pw-dump and pw-link ship in the GNOME runtime;
+  # they read the graph and make/break links through this socket.
+  - --filesystem=xdg-run/pipewire-0
+
+modules:
+  - name: plumb
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 plumb.py /app/bin/plumb
+      - install -Dm644 data/icons/io.github.brent_holden.Plumb.svg
+          /app/share/icons/hicolor/scalable/apps/io.github.brent_holden.Plumb.svg
+      - "sed 's|@EXEC@|plumb|' data/io.github.brent_holden.Plumb.desktop > io.github.brent_holden.Plumb.desktop"
+      - desktop-file-validate io.github.brent_holden.Plumb.desktop
+      - install -Dm644 io.github.brent_holden.Plumb.desktop
+          /app/share/applications/io.github.brent_holden.Plumb.desktop
+      - install -Dm644 data/io.github.brent_holden.Plumb.metainfo.xml
+          /app/share/metainfo/io.github.brent_holden.Plumb.metainfo.xml
+    sources:
+      - type: file
+        path: ../plumb.py
+      - type: dir
+        path: ../data
+        dest: data

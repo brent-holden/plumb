@@ -24,18 +24,7 @@ python3 -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw'
 install -d "$(dirname "$BIN")" "$(dirname "$DESKTOP")" "$(dirname "$ICON")"
 ln -sfn "$REPO_DIR/plumb.py" "$BIN"
 install -m 0644 "$REPO_DIR/data/icons/$APP_ID.svg" "$ICON"
-cat > "$DESKTOP" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Plumb
-Comment=Live PipeWire patchbay
-Exec=$REPO_DIR/plumb.py
-Icon=$APP_ID
-Terminal=false
-Categories=AudioVideo;Audio;Mixer;
-Keywords=pipewire;audio;patchbay;graph;routing;
-StartupWMClass=$APP_ID
-EOF
+sed "s|@EXEC@|$REPO_DIR/plumb.py|" "$REPO_DIR/data/$APP_ID.desktop" > "$DESKTOP"
 update-desktop-database -q "$(dirname "$DESKTOP")" 2>/dev/null || true
 gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 
