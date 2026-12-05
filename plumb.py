@@ -26,8 +26,9 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 APP_ID = "io.github.brent_holden.Plumb"
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 AUTHOR = "Brent Holden"
+AUTHOR_EMAIL = "brent.holden@gmail.com"
 HOMEPAGE = "https://github.com/brent-holden/plumb"
 
 # ---------------------------------------------------------------- geometry
@@ -1118,7 +1119,7 @@ class PlumbWindow(Adw.ApplicationWindow):
 
     def _on_about(self, *_):
         Adw.AboutDialog(application_name="Plumb", application_icon=APP_ID, version=VERSION,
-                        developer_name=AUTHOR, developers=[AUTHOR],
+                        developers=[f"{AUTHOR} <{AUTHOR_EMAIL}>"],
                         copyright=f"© 2026 {AUTHOR}",
                         comments="A live PipeWire patchbay.",
                         website=HOMEPAGE, issue_url=f"{HOMEPAGE}/issues",
