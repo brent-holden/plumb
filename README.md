@@ -33,17 +33,27 @@ bindings are needed. Plumb reads the graph from
 ### Flatpak
 
 ```bash
+flatpak install --user https://brent-holden.github.io/plumb/plumb.flatpakref
+```
+
+This installs from Plumb's own Flatpak repository (signed, on GitHub
+Pages), so updates arrive with `flatpak update` and in GNOME Software.
+It also adds Flathub, for the GNOME 51 runtime. Run it from the app grid,
+or `flatpak run io.github.brent_holden.Plumb`.
+
+To build it yourself instead:
+
+```bash
 git clone git@github.com:brent-holden/plumb.git
 cd plumb
 flatpak install --user flathub org.flatpak.Builder org.gnome.Sdk//51   # once
 flatpak/build.sh            # build + install for your user
 flatpak/build.sh --bundle   # also write plumb.flatpak, a single shareable file
-flatpak run io.github.brent_holden.Plumb
+flatpak/publish-repo.sh     # maintainers: publish to the Flatpak repository
 ```
 
 A bundle installs on another machine with
-`flatpak install --user plumb.flatpak` (the GNOME 51 runtime comes from
-Flathub automatically).
+`flatpak install --user plumb.flatpak`, but doesn't update itself.
 
 The sandbox only gets the display and the PipeWire socket
 (`xdg-run/pipewire-0`). `pw-dump` and `pw-link` ship in the GNOME
