@@ -1,0 +1,10 @@
+[Flatpak Ref]
+Name=io.github.brent_holden.Plumb
+Branch=master
+Title=Plumb
+Url=https://brent-holden.github.io/plumb/repo/
+SuggestRemoteName=plumb
+Homepage=https://github.com/brent-holden/plumb
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+IsRuntime=false
+GPGKey=mDMEaxwt7hYJKwYBBAHaRw8BAQdAMtEke+B4QJtIehdXL9CE/hbq9aJmAQ+c3guYYydjHTK0R1BsdW1iIEZsYXRwYWsgcmVwb3NpdG9yeSA8MzM0NDM2K2JyZW50LWhvbGRlbkB1c2Vycy5ub3JlcGx5LmdpdGh1Yi5jb20+iJMEExYKADsWIQRwV+Ivhlp9IJOgAb+6WZNiB8K9lQUCaxwt7gIbAwULCQgHAgIiAgYVCgkICwIEFgIDAQIeBwIXgAAKCRC6WZNiB8K9lcUMAP9k4aGAYEwf1lcjAlHKOcqBJhJEkGgcsxKEDR3ToxqlZwEAtBXPfQt+r3R8/ZS07oiX7yDazSesOWZT9puuUsVmigk=
