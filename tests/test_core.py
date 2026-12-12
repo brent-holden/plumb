@@ -112,6 +112,26 @@ def main() -> None:
         check("a broken layout file is ignored", plumb.LayoutStore(path).positions == {})
     check("no path, no saving", plumb.LayoutStore(None).positions == {})
 
+    # ---------------------------------------------------------------- regressions
+    # pw-dump turns number-like values into numbers: a media.name of "1"
+    # used to stop every graph update.
+    odd = sample_dump()
+    odd[50]["info"]["props"]["media.name"] = 1
+    odd[40]["info"]["props"]["node.nick"] = 2024
+    try:
+        n2, _, _, _ = plumb.build_graph(odd)
+        check("number-like names don't break the graph", n2[40].title == "2024" and n2[50].subtitle == "1",
+              f"{n2[40].title!r} {n2[50].subtitle!r}")
+    except Exception as exc:  # noqa: BLE001
+        check("number-like names don't break the graph", False, repr(exc))
+    with tempfile.TemporaryDirectory() as d:
+        bad = Path(d) / "layout.json"
+        bad.write_text(json.dumps({"positions": {"bad": {"x": 1}, "short": [1], "good": [3, 4]}}))
+        check("a bad layout entry is skipped, the rest kept", plumb.LayoutStore(str(bad)).positions == {"good": (3.0, 4.0)})
+    audio = plumb.Port(1, 1, "output", "Left", "FL", False, "", "32 bit float mono audio")
+    midi = plumb.Port(2, 2, "input", "MIDI", "", False, "", "8 bit raw midi")
+    check("media types", plumb.media_type(audio) == "audio" and plumb.media_type(midi) == "midi")
+
     # ---------------------------------------------------------------- geometry
     pts = plumb.bezier_points(0, 0, 300, 100)
     check("bezier ends at its endpoints", pts[0] == (0, 0) and pts[-1] == (300, 100))

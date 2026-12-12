@@ -27,6 +27,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.3" date="2026-12-12">
+      <description>
+        <p>Fixes: a device or stream with a number for a name no longer freezes the graph; dragging a link while an app closes its stream no longer breaks drawing; audio can't be wired to MIDI or video ports; a newly appeared node no longer takes another's position; a damaged layout file no longer stops Plumb from opening; clicks on a card no longer hit ports hidden under it; pw-dump no longer keeps running after Ctrl+C.</p>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-12-04">
       <description><p>The About dialog lists the author, with a contact email, on the Credits page instead of under the app name.</p></description>
     </release>
