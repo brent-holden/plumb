@@ -35,4 +35,35 @@ ok = len(colours) > 20
 print(f"[{'ok' if ok else 'FAIL'}] drew the graph ({len(colours)} distinct colours sampled)")
 if not ok:
     sys.exit(1)
+# Regressions.
+failed = []
+# A link drag whose port vanishes (the app closed its stream) is cancelled.
+canvas.drag = {"mode": "link", "port": 51, "cursor": (0, 0), "target": None, "tnode": None}
+gone = sample_dump()
+for oid in (50, 51, 52, 60, 61):
+    gone.pop(oid)
+canvas.set_graph(*plumb.build_graph(gone))
+canvas.render(cr, 1200, 800)
+if canvas.drag is not None:
+    failed.append("stale link drag kept")
+# Audio can't be wired to MIDI.
+canvas.ports[999] = plumb.Port(999, 40, "input", "MIDI", "", False, "", "8 bit raw midi")
+canvas.ports[998] = plumb.Port(998, 50, "output", "Left", "FL", False, "", "32 bit float mono audio")
+if canvas.compatible(998, 999):
+    failed.append("audio to MIDI allowed")
+# A reused PipeWire ID doesn't inherit the old node's position.
+canvas.set_graph(*plumb.build_graph(sample_dump()))
+canvas.pos[50] = (900.0, 900.0)
+canvas.pinned.add(50)
+reused = sample_dump()
+reused[50]["info"]["props"]["node.name"] = "spotify"
+reused[50]["info"]["props"]["application.name"] = "Spotify"
+canvas.set_graph(*plumb.build_graph(reused))
+if canvas.pos.get(50) == (900.0, 900.0):
+    failed.append("reused ID kept the old position")
+for f in failed:
+    print(f"[FAIL] {f}")
+if failed:
+    sys.exit(1)
+print("[ok] regressions: stale drags, audio/MIDI, reused IDs")
 print("GUI SMOKE OK")

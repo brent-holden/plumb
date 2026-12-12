@@ -26,7 +26,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 APP_ID = "io.github.brent_holden.Plumb"
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 AUTHOR = "Brent Holden"
 AUTHOR_EMAIL = "brent.holden@gmail.com"
 HOMEPAGE = "https://github.com/brent-holden/plumb"
@@ -157,11 +157,27 @@ def metadata_name(value):
     return None
 
 
+# Properties shown as text. pw-dump turns values that look like numbers or
+# booleans into JSON numbers/booleans (a media.name of "1" arrives as 1), so
+# they're made strings before any string handling.
+TEXT_PROPS = ("device.description", "media.name", "media.class", "node.name", "node.description", "node.nick", "application.name",
+              "port.name", "port.alias", "audio.channel", "format.dsp", "device.profile.description")
+
+
+def text_props(props):
+    out = dict(props)
+    for k in TEXT_PROPS:
+        v = out.get(k)
+        if v is not None and not isinstance(v, str):
+            out[k] = str(v).lower() if isinstance(v, bool) else str(v)
+    return out
+
+
 def build_graph(objects, show_monitors=False, show_all=False):
     """Turn raw pw-dump objects into visible nodes/ports/links."""
     nodes, ports, links = {}, {}, {}
     defaults = set()
-    devices = {o["id"]: ((o.get("info") or {}).get("props") or {})
+    devices = {o["id"]: text_props((o.get("info") or {}).get("props") or {})
                for o in objects.values() if o.get("type", "").endswith(":Device")}
 
     for o in objects.values():
@@ -175,7 +191,7 @@ def build_graph(objects, show_monitors=False, show_all=False):
         if not t.endswith(":Node"):
             continue
         info = o.get("info") or {}
-        props = info.get("props") or {}
+        props = text_props(info.get("props") or {})
         mc = props.get("media.class", "")
         if not mc or (not show_all and "Audio" not in mc):
             continue
@@ -207,6 +223,7 @@ def build_graph(objects, show_monitors=False, show_all=False):
         info = o.get("info") or {}
         props = info.get("props") or {}
         nid = props.get("node.id")
+        props = text_props(props)
         if nid not in nodes:
             continue
         fmt = props.get("format.dsp", "")
@@ -254,9 +271,11 @@ class PipeWireMonitor:
         self.on_error = on_error
         self.proc = None
         self.watch = None
+        self.restart = None
         self.decoder = json.JSONDecoder()
 
     def start(self):
+        self.restart = None
         self.objects.clear()
         self.buf = ""
         self.utf8 = codecs.getincrementaldecoder("utf-8")()
@@ -276,8 +295,16 @@ class PipeWireMonitor:
         if self.watch:
             GLib.source_remove(self.watch)
             self.watch = None
+        # A pending restart (pw-dump had exited) mustn't start a new one.
+        if self.restart:
+            GLib.source_remove(self.restart)
+            self.restart = None
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
+            try:
+                self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
 
     def _on_io(self, fd, cond):
         try:
@@ -289,7 +316,7 @@ class PipeWireMonitor:
             self.proc.wait()
             self.objects.clear()
             self.on_change()
-            GLib.timeout_add_seconds(2, self.start)
+            self.restart = GLib.timeout_add_seconds(2, self.start)
             return False
         self.buf += self.utf8.decode(chunk)
         changed = False
@@ -398,9 +425,13 @@ class LayoutStore:
             try:
                 with open(path) as f:
                     data = json.load(f)
-                self.positions = {k: (float(v[0]), float(v[1]))
-                                  for k, v in data.get("positions", {}).items()}
-            except (OSError, ValueError, TypeError, AttributeError, IndexError):
+                for k, v in data.get("positions", {}).items():
+                    # One bad entry is skipped, not the whole layout.
+                    try:
+                        self.positions[str(k)] = (float(v[0]), float(v[1]))
+                    except (ValueError, TypeError, KeyError, IndexError):
+                        continue
+            except (OSError, ValueError, TypeError, AttributeError):
                 self.positions = {}
 
     @staticmethod
@@ -417,6 +448,15 @@ class LayoutStore:
             GLib.file_set_contents(self.path, (json.dumps(data, indent=1) + "\n").encode())
         except (OSError, GLib.Error) as e:
             print(f"plumb: couldn't save layout: {e}", file=sys.stderr)
+
+
+def media_type(port):
+    """'audio', 'midi', 'video' or 'other', from the port's DSP format."""
+    f = port.fmt.lower()
+    for kind in ("audio", "midi", "video"):
+        if kind in f:
+            return kind
+    return "other"
 
 
 def node_keys(nodes):
@@ -491,12 +531,19 @@ class GraphCanvas(Gtk.DrawingArea):
         return PALETTES[Adw.StyleManager.get_default().get_dark()]
 
     def set_graph(self, nodes, ports, links, defaults):
+        old_keys = getattr(self, "keys", {})
+        new_keys = node_keys(nodes)
+        # PipeWire reuses IDs at once: an ID now naming a different node
+        # mustn't keep the old one's position, stacking or selection.
+        reused = {i for i in nodes if i in old_keys and old_keys[i] != new_keys[i]}
         self.nodes, self.ports, self.links, self.defaults = nodes, ports, links, defaults
         self.linked_ports = {p for l in links.values() for p in (l.out_port, l.in_port)}
-        self.order = [i for i in self.order if i in nodes] + [i for i in nodes if i not in self.order]
-        self.pinned &= set(nodes)
-        self.pos = {k: v for k, v in self.pos.items() if k in nodes}
-        self.keys = node_keys(nodes)
+        self.order = [i for i in self.order if i in nodes and i not in reused] + \
+                     [i for i in nodes if i not in self.order or i in reused]
+        self.pinned = {i for i in self.pinned if i in nodes and i not in reused}
+        self.pos = {k: v for k, v in self.pos.items() if k in nodes and k not in reused}
+        self.keys = new_keys
+        self._drop_stale_drag()
         for nid, key in self.keys.items():
             if nid not in self.pinned and key in self.layout.positions:
                 self.pos[nid] = self.layout.positions[key]
@@ -511,6 +558,23 @@ class GraphCanvas(Gtk.DrawingArea):
             self.hover_node = None
         self.auto_layout()
         self.queue_draw()
+
+    def _drop_stale_drag(self):
+        """A drag whose port or node just vanished (an app closed its
+        stream mid-drag) is cancelled; a vanished drop target is cleared."""
+        d = self.drag
+        if not d:
+            return
+        if d.get("mode") == "link":
+            if d["port"] not in self.ports:
+                self.drag = None
+                return
+            if d.get("target") is not None and d["target"] not in self.ports:
+                d["target"] = None
+            if d.get("tnode") is not None and d["tnode"] not in self.nodes:
+                d["tnode"] = None
+        elif d.get("mode") == "move" and d["node"] not in self.nodes:
+            self.drag = None
 
     def auto_layout(self, force=False):
         if force:
@@ -565,7 +629,13 @@ class GraphCanvas(Gtk.DrawingArea):
     # ---------------------------------------------------------- hit tests
     def hit_port(self, wx, wy):
         best, bd = None, (12 / min(self.zoom, 1.0)) ** 2
+        top = self.hit_node(wx, wy)
+        rank = {nid: i for i, nid in enumerate(self.order)}
         for pid in self.ports:
+            # A port under a card stacked above its own isn't clickable.
+            owner = self.ports[pid].node_id
+            if top is not None and top != owner and rank.get(top, -1) > rank.get(owner, -1):
+                continue
             px, py = self.port_xy(pid)
             d = (px - wx) ** 2 + (py - wy) ** 2
             if d < bd:
@@ -591,7 +661,7 @@ class GraphCanvas(Gtk.DrawingArea):
 
     def compatible(self, src_pid, dst_pid):
         a, b = self.ports[src_pid], self.ports[dst_pid]
-        return a.direction != b.direction and a.node_id != b.node_id
+        return a.direction != b.direction and a.node_id != b.node_id and media_type(a) == media_type(b)
 
     # ---------------------------------------------------------- input
     def _set_hover(self, port, link, node):
@@ -762,6 +832,10 @@ class GraphCanvas(Gtk.DrawingArea):
         sn, dn = self.nodes[src.node_id], self.nodes[dst_nid]
         outs, ins = (sn.outs, dn.ins) if src.direction == "output" else (dn.outs, sn.ins)
         outs = [p for p in outs if not self.ports[p].monitor] or outs
+        # Only ports of the dragged port's kind (audio to audio, MIDI to MIDI).
+        kind = media_type(src)
+        outs = [p for p in outs if media_type(self.ports[p]) == kind]
+        ins = [p for p in ins if media_type(self.ports[p]) == kind]
         if not outs or not ins:
             return
         pairs = [(o, i) for o in outs for i in ins
@@ -1133,6 +1207,13 @@ class PlumbApp(Adw.Application):
     def do_activate(self):
         win = self.get_active_window() or PlumbWindow(self)
         win.present()
+
+    def do_shutdown(self):
+        # Ctrl+C quits without close-request: stop pw-dump here too.
+        for win in self.get_windows():
+            if getattr(win, "monitor", None):
+                win.monitor.stop()
+        Adw.Application.do_shutdown(self)
 
 
 def snapshot(path, width, height, dark, show_monitors, show_all):
