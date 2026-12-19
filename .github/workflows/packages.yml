@@ -1,0 +1,64 @@
+# Builds the RPM and deb. Reusable: CI runs it on every push, and the
+# Release workflow runs it for a release tag and publishes the results.
+name: Packages
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build (defaults to the caller's SHA)
+        required: false
+        type: string
+
+jobs:
+  rpm:
+    runs-on: ubuntu-latest
+    container: docker.io/library/fedora:45
+    steps:
+      - name: Install build dependencies
+        run: |
+          dnf install -y -q --setopt=install_weak_deps=False \
+            rpm-build python3 python3-gobject gtk4 libadwaita \
+            pipewire-utils desktop-file-utils libappstream-glib git
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Build RPM (%check runs the core tests)
+        run: packaging/build-rpm.sh
+      - name: Install on a clean system and import
+        run: |
+          dnf install -y -q dist/*.rpm
+          cd /tmp && python3 -I -c "import sys; sys.path.insert(0, '/usr/share/plumb'); import plumb; print('rpm import OK', plumb.VERSION)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm
+          path: dist/*.rpm
+
+  deb:
+    runs-on: ubuntu-latest
+    container: docker.io/library/ubuntu:26.04
+    steps:
+      - name: Install build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            dpkg-dev desktop-file-utils appstream lintian git ca-certificates >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Build deb
+        run: packaging/build-deb.sh
+      - name: Lint (errors fail the build)
+        run: "! lintian dist/*.deb | grep '^E:'"
+      - name: Install on a clean system and import
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get install -y -qq ./dist/*.deb >/dev/null
+          cd /tmp && python3 -I -c "import sys; sys.path.insert(0, '/usr/share/plumb'); import plumb; print('deb import OK', plumb.VERSION)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: dist/*.deb

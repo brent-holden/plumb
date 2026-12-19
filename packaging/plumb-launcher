@@ -1,0 +1,3 @@
+#!/bin/sh
+# Launcher installed as /usr/bin/plumb by the .rpm and .deb packages.
+exec /usr/bin/python3 /usr/share/plumb/plumb.py "$@"

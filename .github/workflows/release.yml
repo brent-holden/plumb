@@ -1,0 +1,38 @@
+# Builds the RPM and deb for a published release and attaches them to it.
+# Also runnable by hand for an existing tag:
+#   gh workflow run "Release packages" -f tag=v0.2.3
+name: Release packages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach packages to (e.g. v0.2.3)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  packages:
+    uses: ./.github/workflows/packages.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+  attach:
+    needs: packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
