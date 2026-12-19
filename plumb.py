@@ -575,6 +575,19 @@ class GraphCanvas(Gtk.DrawingArea):
                 d["tnode"] = None
         elif d.get("mode") == "move" and d["node"] not in self.nodes:
             self.drag = None
+        elif d.get("mode") == "linkpress" and d["link"] not in self.links:
+            self.drag = None
+        elif d.get("mode") == "rewire":
+            # A picked-up link that vanished (WirePlumber, or the app closed
+            # its stream) can't be moved any more: cancel the whole move.
+            if any(lid not in self.links for lid in d["links"]) or d["from_port"] not in self.ports:
+                self.drag = None
+                return
+            if d.get("target") is not None and d["target"] not in self.ports:
+                d["target"] = None
+            if d.get("tnode") is not None and d["tnode"] not in self.nodes:
+                d["tnode"] = None
+            d["plan"] = self._rewire_plan(d)
 
     def auto_layout(self, force=False):
         if force:
@@ -678,7 +691,9 @@ class GraphCanvas(Gtk.DrawingArea):
         node = None if port else self.hit_node(wx, wy)
         link = None if (port or node) else self.hit_link(wx, wy)
         self._set_hover(port, link, node or (self.ports[port].node_id if port else None))
-        self.set_cursor_from_name("crosshair" if port else "grab" if node else
+        # A connected input port picks its links up, so it shows a grab hand.
+        pickup = port is not None and self.ports[port].direction == "input" and self._incoming(port)
+        self.set_cursor_from_name("grab" if pickup or node else "crosshair" if port else
                                   "pointer" if link else "default")
 
     def _drag_begin(self, gesture, sx, sy):
@@ -686,6 +701,11 @@ class GraphCanvas(Gtk.DrawingArea):
         wx, wy = self.to_world(sx, sy)
         port = self.hit_port(wx, wy)
         if port is not None:
+            # Grabbing a connected input picks its links up to move them;
+            # with Ctrl held it starts a new link instead, as on any port.
+            ctrl = gesture.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK
+            if not ctrl and self._begin_rewire_from_port(port):
+                return
             self.drag = {"mode": "link", "port": port, "cursor": (wx, wy), "target": None, "tnode": None}
             return
         node = self.hit_node(wx, wy)
@@ -697,10 +717,9 @@ class GraphCanvas(Gtk.DrawingArea):
             return
         link = self.hit_link(wx, wy)
         if link is not None:
+            # A click selects the link; dragging it a little picks it up.
             self.selected_link = link
-            self.drag = {"mode": "none"}
-            if self.window:
-                self.window.hint_once("Press Delete or right-click to disconnect")
+            self.drag = {"mode": "linkpress", "link": link, "start": (wx, wy)}
             self.queue_draw()
             return
         self.selected_link = None
@@ -720,17 +739,44 @@ class GraphCanvas(Gtk.DrawingArea):
                 self.pinned.add(d["node"])
         elif d["mode"] == "pan":
             self.pan = [d["origin"][0] + ox, d["origin"][1] + oy]
-        elif d["mode"] == "link":
+        elif d["mode"] in ("link", "linkpress", "rewire"):
             ok, sx, sy = gesture.get_start_point()
-            wx, wy = self.to_world(sx + ox, sy + oy)
-            d["cursor"] = (wx, wy)
+            self._track(*self.to_world(sx + ox, sy + oy), math.hypot(ox, oy))
+        self.queue_draw()
+
+    def _track(self, wx, wy, moved=0.0):
+        """The pointer moved to (wx, wy) during a link, link-press or
+        rewire drag; `moved` is how far it has come, in screen pixels."""
+        d = self.drag
+        if d["mode"] == "linkpress":
+            if moved < 6:
+                return
+            # Dragged off a link: pick up the end nearer to where it was grabbed.
+            l = self.links[d["link"]]
+            gx, gy = d["start"]
+            ax, ay, bx, by = self.link_xy(l)
+            if (bx - gx) ** 2 + (by - gy) ** 2 <= (ax - gx) ** 2 + (ay - gy) ** 2:
+                self._begin_rewire([l.id], "input", l.in_port)
+            else:
+                self._begin_rewire([l.id], "output", l.out_port)
+            d = self.drag
+        d["cursor"] = (wx, wy)
+        if d["mode"] == "link":
             t = self.hit_port(wx, wy)
             d["target"] = t if t is not None and self.compatible(d["port"], t) else None
             n = None if d["target"] else self.hit_node(wx, wy)
             d["tnode"] = n if n is not None and n != self.ports[d["port"]].node_id else None
-        self.queue_draw()
+        else:
+            t = self.hit_port(wx, wy)
+            d["target"] = t if t is not None and self._rewire_target_ok(d, t) else None
+            n = None if d["target"] is not None else self.hit_node(wx, wy)
+            d["tnode"] = n if n is not None and n not in self._rewire_ends(d) else None
+            d["plan"] = self._rewire_plan(d)
 
     def _drag_end(self, gesture, ox, oy):
+        self._finish_drag()
+
+    def _finish_drag(self):
         d, self.drag = self.drag, None
         self.set_cursor_from_name("default")
         if d and d["mode"] == "move" and d["moved"] and d["node"] in self.keys:
@@ -741,7 +787,126 @@ class GraphCanvas(Gtk.DrawingArea):
                 self._connect_pairs([self._ordered(d["port"], d["target"])])
             elif d["tnode"] is not None:
                 self._connect_nodes(d["port"], d["tnode"])
+        if d and d["mode"] == "linkpress" and self.window:
+            self.window.hint_once("Press Delete or right-click to disconnect, or drag the link to move it")
+        if d and d["mode"] == "rewire":
+            # Recomputed now: the graph may have changed since the last motion.
+            plan = self._rewire_plan(d)
+            if plan:
+                self.move_links(*plan)
         self.queue_draw()
+
+    # ---------------------------------------------------------- moving links
+    def _incoming(self, pid):
+        return [lid for lid, l in self.links.items() if l.in_port == pid]
+
+    def _begin_rewire_from_port(self, pid):
+        """Grabbed an input port: pick up every link plugged into it. False
+        when it's an output or has nothing plugged in (that starts a link)."""
+        if self.ports[pid].direction != "input":
+            return False
+        lids = self._incoming(pid)
+        if not lids:
+            return False
+        self._begin_rewire(lids, "input", pid)
+        return True
+
+    def _begin_rewire(self, lids, loose_dir, from_port):
+        """Pick up links by one end. `loose_dir` is the direction of the end
+        being moved; the other end ("fixed") stays where it is."""
+        fixed = {lid: self.links[lid].out_port if loose_dir == "input" else self.links[lid].in_port
+                 for lid in lids}
+        self.selected_link = None
+        self.drag = {"mode": "rewire", "links": list(lids), "fixed": fixed, "loose_dir": loose_dir,
+                     "from_port": from_port, "cursor": self.port_xy(from_port),
+                     "target": None, "tnode": None, "plan": None}
+        self.set_cursor_from_name("grabbing")
+        if self.window:
+            self.window.hint_once("Drop on another device to move the connection. "
+                                  "Ctrl-drag adds a link instead")
+
+    def _rewire_ends(self, d):
+        """Nodes a rewire can't be dropped on: where the links came from and
+        where their fixed ends are."""
+        return {self.ports[d["from_port"]].node_id} | {self.ports[f].node_id for f in d["fixed"].values()}
+
+    def _rewire_target_ok(self, d, pid):
+        p = self.ports[pid]
+        return (p.direction == d["loose_dir"] and pid != d["from_port"]
+                and all(self.compatible(f, pid) for f in d["fixed"].values()))
+
+    def _rewire_plan(self, d):
+        """What dropping now would do, as (new port pairs, links to remove),
+        or None when it would do nothing.
+
+        On a port, the picked-up links move to that port. On a node's card,
+        the whole connection between the two devices moves (both channels
+        of a stereo stream, even if only one was grabbed), matched by
+        channel, so dragging Spotify's left channel onto the speakers moves
+        Spotify there, not half of it."""
+        loose = d["loose_dir"]
+
+        def loose_end(l):
+            return l.in_port if loose == "input" else l.out_port
+
+        def fixed_end(l):
+            return l.out_port if loose == "input" else l.in_port
+
+        if d.get("target") is not None:
+            pairs = [self._ordered(d["fixed"][lid], d["target"]) for lid in d["links"]]
+            return list(dict.fromkeys(pairs)), list(d["links"])
+        n = d.get("tnode")
+        if n is None or n not in self.nodes:
+            return None
+        from_node = self.ports[d["from_port"]].node_id
+        fixed_nodes = {self.ports[f].node_id for f in d["fixed"].values()}
+        moving = [lid for lid, l in self.links.items()
+                  if self.ports[loose_end(l)].node_id == from_node
+                  and self.ports[fixed_end(l)].node_id in fixed_nodes]
+        dest = self.nodes[n].ins if loose == "input" else self.nodes[n].outs
+        dest = [p for p in dest if not self.ports[p].monitor] or dest
+        old_side = self.nodes[from_node].ins if loose == "input" else self.nodes[from_node].outs
+        pairs, old = [], []
+        for lid in moving:
+            l = self.links[lid]
+            fixed, was = fixed_end(l), self.ports[loose_end(l)]
+            cands = [p for p in dest if self.compatible(fixed, p)]
+            same = [p for p in cands if was.channel and self.ports[p].channel == was.channel]
+            if same:
+                t = same[0]
+            elif len(cands) == 1:
+                t = cands[0]
+            else:
+                # No channel names to match: keep the same position.
+                i = old_side.index(was.id) if was.id in old_side else -1
+                t = cands[i] if 0 <= i < len(cands) else None
+            if t is not None:
+                pairs.append(self._ordered(fixed, t))
+                old.append(lid)
+        return (list(dict.fromkeys(pairs)), old) if pairs else None
+
+    def move_links(self, pairs, old_lids):
+        """Make the new links first and remove the old ones only once they
+        all exist. There's never a moment with neither, so the sound doesn't
+        drop and WirePlumber doesn't send the stream back to the default
+        device. If a new link fails, the old ones stay."""
+        existing = {(l.out_port, l.in_port): lid for lid, l in self.links.items()}
+        keep = {existing[p] for p in pairs if p in existing}
+        todo = [p for p in pairs if p not in existing]
+        old = [lid for lid in old_lids if lid not in keep]
+        if not todo:
+            if old:
+                self.disconnect(old)
+            return
+        state = {"left": len(todo), "ok": True}
+
+        def one_done(ok):
+            state["ok"] = state["ok"] and ok
+            state["left"] -= 1
+            if state["left"] == 0 and state["ok"] and old:
+                self.disconnect(old)
+        for o, i in todo:
+            self._run(["pw-link", str(o), str(i)], "Couldn't connect", one_done)
 
     def _on_click(self, gesture, n_press, x, y):
         if n_press == 2:
@@ -860,18 +1025,27 @@ class GraphCanvas(Gtk.DrawingArea):
             self._run(["pw-link", "-d", str(lid)], "Couldn't disconnect")
         self.selected_link = None
 
-    def _run(self, argv, err_prefix):
+    def _run(self, argv, err_prefix, on_done=None):
+        """Run pw-link without blocking; on_done(ok) is called when it ends."""
         try:
             proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDERR_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE)
         except GLib.Error as e:
             if self.window:
                 self.window.toast(f"{err_prefix}: {e.message}")
+            if on_done:
+                on_done(False)
             return
 
         def done(p, res):
-            ok, _out, err = p.communicate_utf8_finish(res)
-            if p.get_exit_status() != 0 and self.window:
+            try:
+                _ok, _out, err = p.communicate_utf8_finish(res)
+                ok = p.get_if_exited() and p.get_exit_status() == 0
+            except GLib.Error as e:
+                ok, err = False, e.message
+            if not ok and self.window:
                 self.window.toast(f"{err_prefix}: {(err or '').strip() or 'pw-link failed'}")
+            if on_done:
+                on_done(ok)
         proc.communicate_utf8_async(None, None, done)
 
     # ---------------------------------------------------------- render
@@ -930,11 +1104,26 @@ class GraphCanvas(Gtk.DrawingArea):
         cr.translate(*self.pan)
         cr.scale(self.zoom, self.zoom)
 
-        focus = self.drag["node"] if self.drag and self.drag["mode"] == "move" else self.hover_node
-        for lid, l in self.links.items():
+        d = self.drag
+        focus = d["node"] if d and d["mode"] == "move" else self.hover_node
+        # While links are being moved they're drawn from their fixed ends
+        # instead, and the ports they'd leave show as empty.
+        hidden = set()
+        if d and d["mode"] == "rewire":
+            hidden = set(d["links"]) | set(d["plan"][1] if d.get("plan") else ())
+        shown = [l for lid, l in self.links.items() if lid not in hidden]
+        self._filled_ports = {p for l in shown for p in (l.out_port, l.in_port)}
+        if d and d["mode"] == "rewire":
+            # The ends that stay put are still held by the dragged links.
+            self._filled_ports |= set(d["fixed"].values())
+            if d.get("plan"):
+                self._filled_ports |= {p for pair in d["plan"][0] for p in pair}
+        for l in shown:
             self._draw_link(cr, l, P, focus)
-        if self.drag and self.drag["mode"] == "link":
+        if d and d["mode"] == "link":
             self._draw_pending(cr, P)
+        elif d and d["mode"] == "rewire":
+            self._draw_rewire(cr, P)
         for nid in self.order:
             self._draw_node(cr, self.nodes[nid], P)
         cr.restore()
@@ -983,12 +1172,39 @@ class GraphCanvas(Gtk.DrawingArea):
         cr.stroke()
         cr.set_dash([])
 
+    def _draw_rewire(self, cr, P):
+        """Links being moved: where they'd land, or dangling to the cursor."""
+        d = self.drag
+        if d.get("plan"):
+            curves = [(*self.port_xy(o), *self.port_xy(i), o, False) for o, i in d["plan"][0]]
+        else:
+            curves = []
+            for f in dict.fromkeys(d["fixed"].values()):
+                fx, fy = self.port_xy(f)
+                cx, cy = d["cursor"]
+                if self.ports[f].direction == "output":
+                    curves.append((fx, fy, cx, cy, f, True))
+                else:
+                    curves.append((cx, cy, fx, fy, None, True))
+        for x1, y1, x2, y2, out_pid, dashed in curves:
+            src = out_pid if out_pid is not None else next(iter(d["fixed"].values()))
+            color = P["kind"][self.nodes[self.ports[src].node_id].kind]
+            (cx1, cy1), (cx2, cy2) = bezier_ctrl(x1, y1, x2, y2)
+            cr.move_to(x1, y1)
+            cr.curve_to(cx1, cy1, cx2, cy2, x2, y2)
+            cr.set_source_rgba(*with_alpha(color, 0.9))
+            cr.set_line_width(2.6)
+            if dashed:
+                cr.set_dash([6, 5])
+            cr.stroke()
+            cr.set_dash([])
+
     def _draw_node(self, cr, n, P):
         x, y = self.pos[n.id]
         H = n.height
         accent = P["kind"].get(n.kind, P["kind"]["other"])
         d = self.drag
-        is_target = d and d["mode"] == "link" and d.get("tnode") == n.id
+        is_target = d and d["mode"] in ("link", "rewire") and d.get("tnode") == n.id
         hovered = self.hover_node == n.id or (d and d.get("node") == n.id)
 
         # shadow
@@ -1062,8 +1278,10 @@ class GraphCanvas(Gtk.DrawingArea):
     def _draw_port(self, cr, p, px, py, accent, P):
         d = self.drag
         linking = d and d["mode"] == "link"
-        candidate = linking and d["port"] != p.id and self.compatible(d["port"], p.id)
-        is_target = linking and d["target"] == p.id
+        rewiring = d and d["mode"] == "rewire"
+        candidate = (linking and d["port"] != p.id and self.compatible(d["port"], p.id)) or \
+                    (rewiring and self._rewire_target_ok(d, p.id))
+        is_target = (linking or rewiring) and d["target"] == p.id
         hot = self.hover_port == p.id or (linking and d["port"] == p.id) or is_target
         r = PORT_R + (1.5 if hot else 0)
         if candidate or hot:
@@ -1071,7 +1289,7 @@ class GraphCanvas(Gtk.DrawingArea):
             cr.set_source_rgba(*with_alpha(accent, 0.45 if is_target else 0.22))
             cr.fill()
         cr.arc(px, py, r, 0, 2 * math.pi)
-        filled = p.id in self.linked_ports or hot
+        filled = p.id in getattr(self, "_filled_ports", self.linked_ports) or hot
         cr.set_source_rgba(*(accent if filled else P["card"]))
         cr.fill_preserve()
         cr.set_source_rgba(*with_alpha(accent, 0.6 if p.monitor else 1.0))
@@ -1167,6 +1385,12 @@ class PlumbWindow(Adw.ApplicationWindow):
             self.canvas.disconnect([self.canvas.selected_link])
             return True
         if keyval == Gdk.KEY_Escape:
+            # Cancels a link or a move in progress; the gesture's remaining
+            # events then find no drag and do nothing.
+            d = self.canvas.drag
+            if d and d.get("mode") in ("link", "linkpress", "rewire"):
+                self.canvas.drag = None
+                self.canvas.set_cursor_from_name("default")
             self.canvas.selected_link = None
             self.canvas.queue_draw()
             return True
