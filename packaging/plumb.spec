@@ -17,6 +17,8 @@ BuildRequires:  python3
 BuildRequires:  python3-gobject
 BuildRequires:  gtk4
 BuildRequires:  libadwaita
+# cairo-1.0.typelib, which the Gtk bindings import in %check
+BuildRequires:  gobject-introspection
 
 Requires:       python3
 Requires:       python3-gobject

@@ -2,8 +2,9 @@
 # Build the Plumb .rpm (noarch) into dist/.
 #
 #   packaging/build-rpm.sh          needs: rpm-build, desktop-file-utils,
-#                                   libappstream-glib, python3-gobject, gtk4,
-#                                   libadwaita (for %check)
+#                                   libappstream-glib, python3-gobject,
+#                                   gobject-introspection, gtk4, libadwaita
+#                                   (for %check)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
