@@ -100,6 +100,10 @@ takes priority in the app menu over the Flatpak.
 |---------|----|
 | Drag from a port to another port | Connect those two ports |
 | Drag from a port onto a node's card | Connect all matching channels (Left→Left, Right→Right; mono fans out to both) |
+| Drag a link, or a connected input port, onto another device's card | Move the connection there: both channels of the stream move, even if you grabbed one. The new links are made before the old ones are removed, so the sound doesn't drop |
+| Drag a link, or a connected input port, onto a port | Move just that link (or everything plugged into that input) to the port |
+| <kbd>Ctrl</kbd>+drag from a connected input port | Add another link into it instead of moving the existing ones |
+| <kbd>Esc</kbd> while dragging a link | Cancel |
 | Click a link, then <kbd>Delete</kbd> | Disconnect it |
 | Right-click a link | Disconnect it |
 | Right-click a node | Disconnect all its links |

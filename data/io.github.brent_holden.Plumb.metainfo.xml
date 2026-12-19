@@ -14,6 +14,7 @@
       <li>Live graph that updates as apps start, stop and move between devices</li>
       <li>Short, readable device names and a badge on the default devices</li>
       <li>Drag a port onto a device to connect matching channels</li>
+      <li>Drag a connection to another device to move it there, without a gap in the sound</li>
       <li>Follows the system light and dark style</li>
     </ul>
   </description>

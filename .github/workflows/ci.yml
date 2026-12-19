@@ -32,6 +32,8 @@ jobs:
         run: python3 -I tests/test_core.py
       - name: GUI smoke test (draws a sample graph)
         run: xvfb-run -a python3 -I tests/test_gui_smoke.py
+      - name: Moving connections (pick up, drop, create-before-delete)
+        run: xvfb-run -a python3 -I tests/test_move_links.py
 
   # Build the RPM and deb on every push too, so a broken spec or control
   # file fails before a release tag.
