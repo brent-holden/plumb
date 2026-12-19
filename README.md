@@ -50,6 +50,7 @@ flatpak install --user flathub org.flatpak.Builder org.gnome.Sdk//51   # once
 flatpak/build.sh            # build + install for your user
 flatpak/build.sh --bundle   # also write plumb.flatpak, a single shareable file
 flatpak/publish-repo.sh     # maintainers: publish to the Flatpak repository
+                            # (site/index.html becomes its landing page)
 ```
 
 A bundle installs on another machine with
@@ -59,6 +60,28 @@ The sandbox only gets the display and the PipeWire socket
 (`xdg-run/pipewire-0`). `pw-dump` and `pw-link` ship in the GNOME
 runtime, and PipeWire gives a sandboxed client the same full view and
 linking rights, verified 2026-12-04 against PipeWire 1.6.
+
+### RPM (Fedora)
+
+Download `plumb-<version>-1.fc45.noarch.rpm` from the
+[latest release](https://github.com/brent-holden/plumb/releases/latest),
+then:
+
+```bash
+sudo dnf install ./plumb-*.rpm
+```
+
+### DEB (Debian/Ubuntu)
+
+Download `plumb_<version>-<revision>_all.deb` from the
+[latest release](https://github.com/brent-holden/plumb/releases/latest),
+then:
+
+```bash
+sudo apt install ./plumb_*_all.deb
+```
+
+Both packages pull in GTK 4, libadwaita and the PipeWire tools they need.
 
 ### From the checkout (no Flatpak)
 

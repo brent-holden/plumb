@@ -1,0 +1,13 @@
+Package: plumb
+Version: @VERSION@
+Architecture: all
+Maintainer: Brent Holden <334436+brent-holden@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: python3, python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, pipewire-bin
+Section: utils
+Priority: optional
+Homepage: https://github.com/brent-holden/plumb
+Description: Live PipeWire patchbay
+ See which apps are playing to which audio devices, and re-route them by
+ dragging. Plumb draws the live PipeWire graph, keeps node positions where
+ you put them, and makes and breaks links with pw-link.

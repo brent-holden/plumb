@@ -32,3 +32,8 @@ jobs:
         run: python3 -I tests/test_core.py
       - name: GUI smoke test (draws a sample graph)
         run: xvfb-run -a python3 -I tests/test_gui_smoke.py
+
+  # Build the RPM and deb on every push too, so a broken spec or control
+  # file fails before a release tag.
+  packages:
+    uses: ./.github/workflows/packages.yml
