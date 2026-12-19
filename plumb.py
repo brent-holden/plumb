@@ -26,7 +26,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 APP_ID = "io.github.brent_holden.Plumb"
-VERSION = "0.2.3"
+VERSION = "0.3.0"
 AUTHOR = "Brent Holden"
 AUTHOR_EMAIL = "brent.holden@gmail.com"
 HOMEPAGE = "https://github.com/brent-holden/plumb"

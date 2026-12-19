@@ -28,6 +28,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.3.0" date="2026-12-19">
+      <description>
+        <p>Move a connection by dragging it to another device. Grab a link, or a connected input port, and drop it on a device's card to move the whole stream there (both channels, even if you grabbed one), or on a port to move just that link. The new links are made before the old ones are removed, so the sound doesn't drop. Ctrl+drag from an input adds a link instead, and Esc cancels a drag.</p>
+      </description>
+    </release>
     <release version="0.2.3" date="2026-12-12">
       <description>
         <p>Fixes: a device or stream with a number for a name no longer freezes the graph; dragging a link while an app closes its stream no longer breaks drawing; audio can't be wired to MIDI or video ports; a newly appeared node no longer takes another's position; a damaged layout file no longer stops Plumb from opening; clicks on a card no longer hit ports hidden under it; pw-dump no longer keeps running after Ctrl+C.</p>
