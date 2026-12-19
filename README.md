@@ -50,6 +50,7 @@ flatpak install --user flathub org.flatpak.Builder org.gnome.Sdk//51   # once
 flatpak/build.sh            # build + install for your user
 flatpak/build.sh --bundle   # also write plumb.flatpak, a single shareable file
 flatpak/publish-repo.sh     # maintainers: publish to the Flatpak repository
+                            # (site/index.html becomes its landing page)
 ```
 
 A bundle installs on another machine with
