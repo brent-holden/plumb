@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plumb: a live PipeWire patchbay</title>
+  <meta name="description" content="See which apps are playing to which audio devices, and re-route them by dragging. A live PipeWire patchbay for the Linux desktop.">
+  <style>
+    /* The page takes Plumb's icon: graphite, with its four link colours.
+       The canvas below uses the app's own node colours. */
+    :root {
+      color-scheme: light dark;
+      --bg: #e6e5ea;
+      --ink: #1e1e22;
+      --dim: #55545c;
+      --line: #c9c7d0;
+      --accent: #1e1e22;
+      --accent-ink: #ffffff;
+
+      --term: #1e1e22;
+      --term-ink: #f0eff4;
+
+      --radius: 12px;
+      --win-shadow: 0 1px 3px rgba(30, 30, 34, .18), 0 18px 44px rgba(30, 30, 34, .28);
+      --t: 6s;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #2c2c31;
+        --ink: #f3f2f7;
+        --dim: #b4b2bd;
+        --line: #45444d;
+        --accent: #62a0ea;
+        --accent-ink: #0f1a28;
+        --term: #16161a;
+        --win-shadow: 0 1px 3px rgba(0, 0, 0, .35), 0 18px 44px rgba(0, 0, 0, .45);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 3.5rem 1.25rem 4rem;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Cantarell, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    main { max-width: 46rem; margin: 0 auto; }
+    .masthead { display: flex; align-items: center; justify-content: center; gap: .85rem; }
+    .masthead > svg { width: 64px; height: 64px; flex: none; }
+    .wordmark { font-size: 1.85rem; font-weight: 700; letter-spacing: -.01em; }
+    h1 {
+      margin: 1.9rem 0 .7rem;
+      font-size: clamp(2rem, 7vw, 2.9rem);
+      line-height: 1.12; letter-spacing: -.022em; font-weight: 700;
+      text-align: center; text-wrap: balance;
+    }
+    .lede {
+      margin: 0 auto 2rem; max-width: 35rem;
+      font-size: 1.15rem; color: var(--dim);
+      text-align: center; text-wrap: pretty;
+    }
+
+    /* ---- the recreated window: Plumb is dark in both page schemes ------ */
+    .app {
+      background: #1c1c20; color: #f2f2f4;
+      border: 1px solid rgba(255, 255, 255, .08);
+      border-radius: var(--radius);
+      box-shadow: var(--win-shadow);
+      overflow: hidden;
+      position: relative;
+    }
+    .app-head {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+      padding: .4rem .55rem;
+      background: #2a2a2f;
+      border-bottom: 1px solid rgba(255, 255, 255, .07);
+      font-size: 14px;
+    }
+    .app-title { grid-column: 2; font-weight: 700; }
+    .controls { grid-column: 3; display: flex; justify-content: flex-end; gap: .45rem; }
+    .wc { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(255, 255, 255, .1); }
+    .wc svg { width: 10px; height: 10px; }
+
+    /* The dotted canvas Plumb draws its graph on. */
+    .canvas {
+      background-color: #1c1c20;
+      background-image: radial-gradient(rgba(255, 255, 255, .07) 1px, transparent 1.4px);
+      background-size: 18px 18px;
+      padding: .9rem .6rem .4rem;
+    }
+    .canvas svg { display: block; width: 100%; height: auto; font-family: system-ui, -apple-system, "Segoe UI", Cantarell, sans-serif; }
+    .body { fill: #2a2a2e; }
+    .h-play { fill: #333a4a; }
+    .h-in { fill: #4a3a31; }
+    .h-out { fill: #2e463b; }
+    .h-rec { fill: #43334a; }
+    .title { font-size: 13px; font-weight: 700; fill: #fff; }
+    .sub { font-size: 10px; fill: rgba(255, 255, 255, .62); }
+    .chan { font-size: 10.5px; fill: rgba(255, 255, 255, .78); }
+    .dot { fill: rgba(255, 255, 255, .35); }
+    .link { fill: none; stroke-width: 2.4; stroke-linecap: round; }
+    .default-bg { fill: rgba(46, 194, 126, .22); }
+    .default-tx { font-size: 9px; font-weight: 800; fill: #57e389; letter-spacing: .04em; }
+
+    .status {
+      display: flex; justify-content: space-between; gap: .5rem;
+      padding: .45rem .9rem .6rem;
+      font-size: 12px; color: rgba(255, 255, 255, .55);
+      background: #1c1c20;
+    }
+
+    /* ---- terminal, install, footer ------------------------------------ */
+    .term {
+      margin-top: 1.35rem; background: var(--term); color: var(--term-ink);
+      border-radius: var(--radius); box-shadow: var(--win-shadow); overflow: hidden;
+    }
+    .term-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: .5rem .8rem; background: rgba(255, 255, 255, .06);
+      font-size: .82rem; font-weight: 600; color: rgba(240, 239, 244, .72);
+    }
+    .term-head .wc { color: inherit; }
+    .term-body {
+      display: flex; gap: .55rem; padding: .95rem .9rem 1.05rem;
+      font: .9rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .prompt { color: #62a0ea; font-weight: 700; flex: none; }
+    .cmd { user-select: all; flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 4px; }
+
+    /* Copy button in the terminal bar. Shown only once the script runs, so
+       it is never a dead control. */
+    .copy {
+      display: none; align-items: center; gap: .35rem;
+      padding: .22rem .65rem; border: 0; border-radius: 6px;
+      background: rgba(255, 255, 255, .12); color: inherit;
+      font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer;
+    }
+    .js .copy { display: inline-flex; }
+    .copy:hover { background: rgba(255, 255, 255, .2); color: #fff; }
+    .copy:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .copy svg { width: 14px; height: 14px; display: block; }
+    .copy .i-done, .copy.done .i-copy { display: none; }
+    .copy.done .i-done { display: block; }
+    .copy.done { background: rgba(87, 227, 137, .22); color: #8ff0a4; }
+
+    .replay-row { display: none; text-align: center; margin-top: 1.1rem; }
+    .js .replay-row { display: block; }
+    .replay {
+      display: inline-flex; align-items: center; gap: .4rem;
+      padding: .35rem .85rem; border: 1px solid var(--line); border-radius: 999px;
+      background: transparent; color: var(--dim);
+      font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer;
+    }
+    .replay:hover { color: var(--ink); border-color: var(--dim); }
+    .replay:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .replay svg { width: 14px; height: 14px; }
+
+    .cta { margin-top: 1.6rem; text-align: center; }
+    .install {
+      display: inline-block; padding: .7rem 1.7rem; border-radius: 999px;
+      background: var(--accent); color: var(--accent-ink);
+      font-size: 1.05rem; font-weight: 700; text-decoration: none;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .2);
+    }
+    .install:hover { filter: brightness(1.15); }
+    .install:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+    .note { margin: 1rem 0 0; font-size: .92rem; color: var(--dim); }
+    .note a { color: inherit; text-underline-offset: 3px; }
+    .note a:hover { color: var(--ink); }
+    .note code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
+    .req { margin: .45rem 0 0; font-size: .86rem; color: var(--dim); }
+    footer {
+      margin: 3rem 0 0; padding-top: 1.5rem; border-top: 1px solid var(--line);
+      font-size: .9rem; color: var(--dim);
+      display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.25rem;
+    }
+    footer a { color: inherit; text-underline-offset: 3px; }
+    footer a:hover { color: var(--ink); }
+
+    /* ---- the demo: Spotify is dragged onto the headphones ------------- */
+    /* One pass that keeps its last frame, which is the state the plain
+       markup already draws. */
+    .new-link { stroke-dasharray: 1; stroke-dashoffset: 0; animation: draw var(--t) ease-in-out forwards; }
+    @keyframes draw { 0%, 12% { stroke-dashoffset: 1; } 44%, 100% { stroke-dashoffset: 0; } }
+    .new-link.r { animation-name: draw-r; }
+    @keyframes draw-r { 0%, 16% { stroke-dashoffset: 1; } 48%, 100% { stroke-dashoffset: 0; } }
+    /* An input port is hollow until something is linked to it. */
+    .fill-later { animation: fill-port var(--t) linear forwards; }
+    @keyframes fill-port { 0%, 44% { fill: #1c1c20; } 47%, 100% { fill: #57e389; } }
+    .fill-later.r { animation-name: fill-port-r; }
+    @keyframes fill-port-r { 0%, 48% { fill: #1c1c20; } 51%, 100% { fill: #57e389; } }
+    .lit { animation: lit var(--t) linear forwards; }
+    @keyframes lit { 0%, 47% { fill: rgba(255, 255, 255, .35); } 50%, 100% { fill: #57e389; } }
+    /* The pointer rides the first new link from Spotify to the headphones. */
+    .grab {
+      offset-path: path("M248 172 C 320 172, 320 64, 392 64");
+      offset-rotate: 0deg;
+      animation: grab var(--t) linear forwards, travel var(--t) ease-in-out forwards;
+    }
+    @keyframes grab {
+      0%, 8% { opacity: 0; }
+      12%, 44% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    @keyframes travel { 0%, 12% { offset-distance: 0%; } 44%, 100% { offset-distance: 100%; } }
+    .count .before { animation: before var(--t) linear forwards; }
+    .count .after { animation: after var(--t) linear forwards; }
+    .count { display: inline-grid; }
+    .count span { grid-area: 1 / 1; }
+    @keyframes before { 0%, 49% { opacity: 1 } 51%, 100% { opacity: 0 } }
+    @keyframes after { 0%, 49% { opacity: 0 } 51%, 100% { opacity: 1 } }
+
+    .cmd { animation: land var(--t) linear forwards; }
+    @keyframes land {
+      0%, 66% { background: transparent; }
+      68% { background: color-mix(in srgb, #62a0ea 45%, transparent); }
+      80%, 100% { background: transparent; }
+    }
+    .demo.rewind, .demo.rewind * { animation: none !important; }
+
+    @media (max-width: 26rem) {
+      body { padding-top: 2.5rem; }
+      .masthead > svg { width: 52px; height: 52px; }
+      .wordmark { font-size: 1.55rem; }
+      .canvas { padding: .6rem .2rem .2rem; }
+      .status .hint { display: none; }
+      .status { justify-content: flex-end; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      .grab { display: none; }
+      .js .replay-row { display: none; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <div class="masthead">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Plumb">
+      <defs><linearGradient id="plBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a42"/><stop offset="1" stop-color="#1e1e22"/></linearGradient></defs>
+      <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#plBg)"/>
+      <rect x="18" y="24" width="30" height="80" rx="8" fill="#2c2c31" stroke="#ffffff" stroke-opacity="0.1"/>
+      <rect x="80" y="24" width="30" height="80" rx="8" fill="#2c2c31" stroke="#ffffff" stroke-opacity="0.1"/>
+      <path d="M48 44 C 66 44, 62 84, 80 84" fill="none" stroke="#62a0ea" stroke-width="5" stroke-linecap="round"/>
+      <path d="M48 84 C 66 84, 62 44, 80 44" fill="none" stroke="#ffa348" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="48" cy="44" r="6" fill="#62a0ea"/><circle cx="48" cy="84" r="6" fill="#ffa348"/>
+      <circle cx="80" cy="44" r="6" fill="#57e389"/><circle cx="80" cy="84" r="6" fill="#c061cb"/>
+    </svg>
+    <span class="wordmark">Plumb</span>
+  </div>
+
+  <h1>See where your sound goes. Drag it somewhere else.</h1>
+  <p class="lede">
+    Plumb draws your live PipeWire graph: which apps play to which devices,
+    and which microphones feed which calls. Drag a port onto a device to re-route it.
+  </p>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <g id="i-min" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12h8"/></g>
+    <g id="i-max" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="9" height="9" rx="1"/></g>
+    <g id="i-close" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></g>
+    <g id="i-replay" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.7 8a5.7 5.7 0 1 1-1.67-4.03"/><path d="M13.9 2v3.1h-3.1"/></g>
+  </defs></svg>
+
+  <div class="demo">
+    <div class="app" aria-hidden="true">
+      <div class="app-head">
+        <span class="app-title">Plumb</span>
+        <div class="controls">
+          <span class="wc"><svg viewBox="0 0 16 16"><use href="#i-min"/></svg></span>
+          <span class="wc"><svg viewBox="0 0 16 16"><use href="#i-max"/></svg></span>
+          <span class="wc"><svg viewBox="0 0 16 16"><use href="#i-close"/></svg></span>
+        </div>
+      </div>
+
+      <div class="canvas">
+        <!-- Nodes: header 40, then one 26px row per channel. Left column
+             ports sit on x=248, right column ports on x=392. -->
+        <svg viewBox="44 0 552 342">
+          <!-- links under the nodes -->
+          <path class="link" stroke="#62a0ea" d="M248 64 C 320 64, 320 172, 392 172"/>
+          <path class="link" stroke="#62a0ea" d="M248 90 C 320 90, 320 198, 392 198"/>
+          <path class="link" stroke="#ffa348" d="M248 288 C 320 288, 320 288, 392 288"/>
+          <path class="link" stroke="#ffa348" d="M248 314 C 320 314, 320 314, 392 314"/>
+          <path class="link new-link" pathLength="1" stroke="#62a0ea" d="M248 172 C 320 172, 320 64, 392 64"/>
+          <path class="link new-link r" pathLength="1" stroke="#62a0ea" d="M248 198 C 320 198, 320 90, 392 90"/>
+
+          <!-- left: Firefox -->
+          <rect class="body" x="64" y="8" width="184" height="96" rx="8"/>
+          <path class="h-play" d="M72 8h168a8 8 0 0 1 8 8v32H64V16a8 8 0 0 1 8-8z"/>
+          <circle cx="80" cy="28" r="3.5" fill="#62a0ea"/>
+          <text class="title" x="92" y="26">Firefox</text><text class="sub" x="92" y="40">Playback</text>
+          <text class="chan" x="236" y="68" text-anchor="end">Left</text><text class="chan" x="236" y="94" text-anchor="end">Right</text>
+          <circle cx="248" cy="64" r="5" fill="#62a0ea"/><circle cx="248" cy="90" r="5" fill="#62a0ea"/>
+
+          <!-- left: Spotify -->
+          <rect class="body" x="64" y="116" width="184" height="96" rx="8"/>
+          <path class="h-play" d="M72 116h168a8 8 0 0 1 8 8v32H64v-32a8 8 0 0 1 8-8z"/>
+          <circle cx="80" cy="136" r="3.5" fill="#62a0ea"/>
+          <text class="title" x="92" y="134">Spotify</text><text class="sub" x="92" y="148">Playback</text>
+          <text class="chan" x="236" y="176" text-anchor="end">Left</text><text class="chan" x="236" y="202" text-anchor="end">Right</text>
+          <circle cx="248" cy="172" r="5" fill="#62a0ea"/><circle cx="248" cy="198" r="5" fill="#62a0ea"/>
+
+          <!-- left: Headset Microphone (default source) -->
+          <rect class="body" x="64" y="232" width="184" height="96" rx="8"/>
+          <path class="h-in" d="M72 232h168a8 8 0 0 1 8 8v32H64v-32a8 8 0 0 1 8-8z"/>
+          <circle cx="80" cy="252" r="3.5" fill="#ffa348"/>
+          <text class="title" x="92" y="250">Headset Mic</text><text class="sub" x="92" y="264">Analog Stereo</text>
+          <rect x="190" y="241" width="50" height="15" rx="7.5" fill="rgba(255,163,72,.22)"/>
+          <text x="215" y="252" text-anchor="middle" style="font-size:9px;font-weight:800;fill:#ffa348;letter-spacing:.04em">DEFAULT</text>
+          <text class="chan" x="236" y="292" text-anchor="end">Left</text><text class="chan" x="236" y="318" text-anchor="end">Right</text>
+          <circle cx="248" cy="288" r="5" fill="#ffa348"/><circle cx="248" cy="314" r="5" fill="#ffa348"/>
+
+          <!-- right: Headphones (target of the demo) -->
+          <rect class="body" x="392" y="8" width="184" height="96" rx="8"/>
+          <path class="h-out" d="M400 8h168a8 8 0 0 1 8 8v32H392V16a8 8 0 0 1 8-8z"/>
+          <circle class="lit" cx="408" cy="28" r="3.5" fill="#57e389"/>
+          <text class="title" x="420" y="26">Headphones</text><text class="sub" x="420" y="40">Analog Stereo</text>
+          <text class="chan" x="404" y="68">Left</text><text class="chan" x="404" y="94">Right</text>
+          <circle class="fill-later" cx="392" cy="64" r="5" fill="#57e389" stroke="#57e389" stroke-width="2"/>
+          <circle class="fill-later r" cx="392" cy="90" r="5" fill="#57e389" stroke="#57e389" stroke-width="2"/>
+
+          <!-- right: Logi Dock (default sink) -->
+          <rect class="body" x="392" y="116" width="184" height="96" rx="8"/>
+          <path class="h-out" d="M400 116h168a8 8 0 0 1 8 8v32H392v-32a8 8 0 0 1 8-8z"/>
+          <circle cx="408" cy="136" r="3.5" fill="#57e389"/>
+          <text class="title" x="420" y="134">Logi Dock</text><text class="sub" x="420" y="148">Analog Stereo</text>
+          <rect class="default-bg" x="518" y="125" width="50" height="15" rx="7.5"/>
+          <text class="default-tx" x="543" y="136" text-anchor="middle">DEFAULT</text>
+          <text class="chan" x="404" y="176">Left</text><text class="chan" x="404" y="202">Right</text>
+          <circle cx="392" cy="172" r="5" fill="#57e389"/><circle cx="392" cy="198" r="5" fill="#57e389"/>
+
+          <!-- right: a call recording the headset -->
+          <rect class="body" x="392" y="232" width="184" height="96" rx="8"/>
+          <path class="h-rec" d="M400 232h168a8 8 0 0 1 8 8v32H392v-32a8 8 0 0 1 8-8z"/>
+          <circle cx="408" cy="252" r="3.5" fill="#c061cb"/>
+          <text class="title" x="420" y="250">Meeting input</text><text class="sub" x="420" y="264">Recording</text>
+          <text class="chan" x="404" y="292">Left</text><text class="chan" x="404" y="318">Right</text>
+          <circle cx="392" cy="288" r="5" fill="#c061cb"/><circle cx="392" cy="314" r="5" fill="#c061cb"/>
+
+          <!-- the pointer dragging the new link -->
+          <g class="grab" opacity="0">
+            <path d="M0 0 L0 15 L4 11 L7 18 L10 17 L7 10 L12 10 Z" fill="#fff" stroke="#1c1c20" stroke-width="1.2" stroke-linejoin="round"/>
+          </g>
+        </svg>
+      </div>
+      <div class="status">
+        <span class="hint">Drag a port onto a device to connect matching channels</span>
+        <span class="count"><span class="before">4 links</span><span class="after">6 links</span></span>
+      </div>
+    </div>
+
+    <div class="term">
+      <div class="term-head">
+        <span aria-hidden="true">Terminal</span>
+        <button class="copy" type="button" aria-label="Copy the install command">
+          <svg class="i-copy" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.2" y="5.2" width="8.6" height="8.6" rx="1.6"/><path d="M10.8 5.2V3.8a1.6 1.6 0 0 0-1.6-1.6H3.8a1.6 1.6 0 0 0-1.6 1.6v5.4a1.6 1.6 0 0 0 1.6 1.6h1.4"/></g></svg>
+          <svg class="i-done" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 8.4 6.2 11.6 13.2 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="copy-label" aria-live="polite">Copy</span>
+        </button>
+      </div>
+      <div class="term-body">
+        <span class="prompt">$</span><code class="cmd">flatpak install --user https://brent-holden.github.io/plumb/plumb.flatpakref</code>
+      </div>
+    </div>
+
+    <div class="replay-row">
+      <button class="replay" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-replay"/></svg>Replay</button>
+    </div>
+  </div>
+
+  <div class="cta">
+    <a class="install" href="flatpak+https://brent-holden.github.io/plumb/plumb.flatpakref">Install for GNOME</a>
+    <p class="note">Or run the command above. Both install from <a href="https://brent-holden.github.io/plumb/plumb.flatpakrepo">Plumb's signed Flatpak repository</a>, and updates arrive with <code>flatpak update</code> and through GNOME Software.</p>
+    <p class="note">Button did nothing? <a href="https://brent-holden.github.io/plumb/plumb.flatpakref">Download the .flatpakref</a> and open it.</p>
+    <p class="req">Needs PipeWire. Also packaged as <a href="https://github.com/brent-holden/plumb/releases/latest" style="color:inherit">.rpm and .deb</a>.</p>
+  </div>
+
+  <footer>
+    <a href="https://github.com/brent-holden/plumb">Source and documentation</a>
+    <span>GPL-3.0-or-later</span>
+  </footer>
+</main>
+
+<script>
+  (function () {
+    var demo = document.querySelector('.demo');
+    var button = document.querySelector('.replay');
+    if (!demo || !button) return;
+    document.documentElement.classList.add('js');
+    button.addEventListener('click', function () {
+      demo.classList.add('rewind');
+      void demo.offsetWidth; /* forces the reflow that restarts the demo */
+      demo.classList.remove('rewind');
+    });
+  })();
+</script>
+<script>
+  (function () {
+    var btn = document.querySelector('.copy');
+    var cmd = document.querySelector('.cmd');
+    if (!btn || !cmd) return;
+    document.documentElement.classList.add('js');
+    var label = btn.querySelector('.copy-label');
+    var timer;
+    function show(ok) {
+      btn.classList.toggle('done', ok);
+      label.textContent = ok ? 'Copied' : 'Press Ctrl+C';
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        btn.classList.remove('done');
+        label.textContent = 'Copy';
+      }, 2000);
+    }
+    /* Older browsers and non-secure pages: select the text and copy it. */
+    function fallback() {
+      var range = document.createRange();
+      range.selectNodeContents(cmd);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      show(ok);
+    }
+    btn.addEventListener('click', function () {
+      var text = cmd.textContent.trim();
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(function () { show(true); }, fallback);
+      } else {
+        fallback();
+      }
+    });
+  })();
+</script>
+</body>
+</html>
